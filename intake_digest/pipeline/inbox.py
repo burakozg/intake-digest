@@ -119,7 +119,7 @@ async def _sync_completed(
         folded.append(legacy)
 
     uploads = db.execute(
-        "SELECT id, note_path, metadata, created_at FROM items "
+        "SELECT id, note_path, metadata, digest, created_at FROM items "
         "WHERE kind = 'pdf' AND origin = 'upload' AND note_path IS NOT NULL "
         "AND stage_write = 'done' AND NOT EXISTS "
         "(SELECT 1 FROM meta WHERE key = 'completed_logged:' || items.id) "
@@ -127,14 +127,11 @@ async def _sync_completed(
     ).fetchall()
     finished: list[tuple[str, str | None]] = []
     for row in uploads:
-        title = ""
-        with contextlib.suppress(json.JSONDecodeError, TypeError):
-            title = str(json.loads(row["metadata"] or "{}").get("title") or "")
-        link = f"[[{row['note_path']}|{title}]]" if title else f"[[{row['note_path']}]]"
+        link = _wikilink(row["note_path"], _pdf_title(row))
         finished.append((link, str(row["created_at"])[:10]))
 
     if not folded and not finished:
-        marked = _mark_kinds(existing)
+        marked = _tidy(db, existing)
         if existing.strip() and marked != existing:
             await vault.project(
                 vault_cfg.completed_note, marked, mtime_ms=epoch_ms(), merge=False
@@ -181,12 +178,9 @@ async def _resolve_pdf_line(
     if got.note_path is None:
         return None
     row = db.execute(
-        "SELECT created_at, metadata FROM items WHERE id = ?", (got.item_id,)
+        "SELECT created_at, metadata, digest FROM items WHERE id = ?", (got.item_id,)
     ).fetchone()
-    title = ""
-    with contextlib.suppress(json.JSONDecodeError, TypeError):
-        title = str(json.loads(row["metadata"] or "{}").get("title") or "")
-    link = f"[[{got.note_path}|{title}]]" if title else f"[[{got.note_path}]]"
+    link = _wikilink(got.note_path, _pdf_title(row))
     prefix = _PREFIX.match(line)
     return [((prefix.group(1) if prefix else "") + link, str(row["created_at"])[:10])]
 
@@ -285,6 +279,87 @@ def _mark_kinds(text: str) -> str:
         out.append(line)
     return "\n".join(out)
 _NOTE_PATH = re.compile(r"\[\[([^\]|]+)")
+_PDF_ALIAS = re.compile(r"\[\[(15 PDFs/[^\]|]+)\|(.*)\]\]")
+
+
+def _tidy(db: sqlite3.Connection, text: str) -> str:
+    return _add_tldrs(db, _retitle_pdfs(db, _mark_kinds(text)))
+
+
+#: A line that is nothing but one entry: optional bullet and mark, then the link.
+_ENTRY = re.compile(
+    r"^(\s*)([-*]\s+)?(?:(?:🎬|📄)\s*)?"
+    r"\[\[((?:13 video-summaries|15 PDFs)/[^\]|]+)(?:\|.*)?\]\]\s*$"
+)
+
+
+def _tldr(db: sqlite3.Connection, note_path: str) -> str:
+    row = db.execute("SELECT digest FROM items WHERE note_path = ?", (note_path,)).fetchone()
+    if row is None:
+        return ""
+    with contextlib.suppress(json.JSONDecodeError, TypeError, AttributeError):
+        text = " ".join(str(json.loads(row["digest"] or "{}").get("tldr") or "").split())
+        # The summary comes from untrusted text: it must not add links of its own.
+        return text.replace("[[", "[").replace("]]", "]")
+    return ""
+
+
+def _add_tldrs(db: sqlite3.Connection, text: str) -> str:
+    """Quote each entry's TL;DR under its link, unless a quote is already
+    there, with a blank line after it so the next entry is not drawn into the
+    quote."""
+    lines = text.split("\n")
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        after_quote = bool(out) and out[-1].lstrip().startswith(">")
+        if after_quote and line.strip() and not line.lstrip().startswith((">", "## ")):
+            out.append("")
+        out.append(line)
+        entry = _ENTRY.match(line)
+        if entry is None:
+            continue
+        following = next((ln for ln in lines[i + 1 :] if ln.strip()), "")
+        if following.lstrip().startswith(">"):
+            continue
+        summary = _tldr(db, entry.group(3))
+        if summary:
+            indent = entry.group(1) + ("  " if entry.group(2) else "")
+            out.append(f"{indent}> {summary}")
+    return "\n".join(out)
+
+
+def _json_title(raw: str | None) -> str:
+    with contextlib.suppress(json.JSONDecodeError, TypeError, AttributeError):
+        return str(json.loads(raw or "{}").get("title") or "")
+    return ""
+
+
+def _pdf_title(row: sqlite3.Row) -> str:
+    """The document's own title, as the summary found it. The title in the
+    metadata is only the filename (often an id such as `2609.00006`), so it is
+    the fallback. Characters that would break the wikilink are replaced."""
+    title = _json_title(row["digest"]) or _json_title(row["metadata"])
+    return " ".join(title.translate(str.maketrans("[]|", "()-")).split())
+
+
+def _retitle_pdfs(db: sqlite3.Connection, text: str) -> str:
+    """Give PDF lines written with the filename as their link text the
+    document's title instead. Any other link text was typed by a human and is
+    left alone."""
+
+    def swap(link: re.Match[str]) -> str:
+        row = db.execute(
+            "SELECT metadata, digest FROM items WHERE note_path = ?", (link.group(1),)
+        ).fetchone()
+        if row is None or link.group(2) != _json_title(row["metadata"]):
+            return link.group(0)
+        return _wikilink(link.group(1), _pdf_title(row))
+
+    return _PDF_ALIAS.sub(swap, text)
+
+
+def _wikilink(path: str, title: str) -> str:
+    return f"[[{path}|{title}]]" if title else f"[[{path}]]"
 
 
 def _line_day(db: sqlite3.Connection, line: str) -> str | None:
@@ -309,18 +384,22 @@ def _group_completed(
     be found. The video's own publish date lives in its summary, not here."""
     sections: dict[str, list[str]] = {}
     current = _OLDER
+    entry: list[str] | None = None  # where the previous line went
     for line in existing.splitlines():
         heading = _DATE_HEADING.match(line)
         if heading:
             current = heading.group(1)
         elif line.strip() == f"## {_OLDER}":
             current = _OLDER
+        elif line.lstrip().startswith(">") and entry:
+            entry[-1] += "\n" + line  # a TL;DR moves with the link above it
         elif line.strip():
             # Lines from before the grouping, or filed under Older, are dated
             # from the database when it knows them -- Older is only for the
             # ones it cannot place.
             day = _line_day(db, line) if current == _OLDER else None
-            sections.setdefault(day or current, []).append(line)
+            entry = sections.setdefault(day or current, [])
+            entry.append(line)
     for line, day in finished:
         sections.setdefault(day or _OLDER, []).append(line)
 
@@ -328,7 +407,7 @@ def _group_completed(
     parts = [f"## {d}\n" + "\n".join(sections[d]) for d in days]
     if _OLDER in sections:
         parts.append(f"## {_OLDER}\n" + "\n".join(sections[_OLDER]))
-    return _mark_kinds("\n\n".join(parts) + "\n")
+    return _tidy(db, "\n\n".join(parts) + "\n")
 
 
 def _request_day(db: sqlite3.Connection, video_id: str) -> str | None:

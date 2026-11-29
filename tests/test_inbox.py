@@ -402,3 +402,75 @@ async def test_completed_lines_are_marked_by_kind_and_old_ones_are_relabelled(
     vault.writes.clear()
     await poll_inbox(db, vault, acq, vcfg)  # type: ignore[arg-type]
     assert not vault.writes  # settled: nothing rewritten on the next poll
+
+
+@pytest.mark.asyncio
+async def test_pdf_lines_are_titled_from_the_document_not_the_filename(tmp_path: Path) -> None:
+    db = connect(tmp_path / "s.sqlite")
+    _seed_upload(db)
+    db.execute(
+        "UPDATE items SET digest = ? WHERE id = 'pdf:abc'",
+        (json.dumps({"title": "Agents [Draft] | A Survey"}),),
+    )
+    db.commit()
+    acq, vcfg = _cfg()
+    vault = FakeVault(
+        {INBOX: "x\n", COMPLETED: "## 2026-10-18\n📄 [[15 PDFs/a.md|A Paper]]\n"}
+    )
+    db.execute("INSERT INTO meta (key, value) VALUES ('completed_logged:pdf:abc', '1')")
+    db.commit()
+
+    await poll_inbox(db, vault, acq, vcfg)  # type: ignore[arg-type]
+
+    assert vault.written(COMPLETED) == (
+        "## 2026-10-18\n📄 [[15 PDFs/a.md|Agents (Draft) - A Survey]]\n"
+    )
+    # A link text typed by a human is not replaced.
+    vault._notes[COMPLETED] = "## 2026-10-18\n📄 [[15 PDFs/a.md|my name for it]]\n"
+    vault.writes.clear()
+    await poll_inbox(db, vault, acq, vcfg)  # type: ignore[arg-type]
+    assert not vault.writes
+
+
+@pytest.mark.asyncio
+async def test_entries_carry_their_tldr_which_stays_with_them(tmp_path: Path) -> None:
+    db = connect(tmp_path / "s.sqlite")
+    _seed_upload(db)
+    _seed_video(db, note_path=NOTE)
+    db.execute(
+        "UPDATE items SET digest = ? WHERE id = 'pdf:abc'",
+        (json.dumps({"tldr": "First line.\nSee [[elsewhere]]."}),),
+    )
+    db.execute(
+        "UPDATE items SET digest = ? WHERE item_key = ?",
+        (json.dumps({"tldr": "About a video."}), VID),
+    )
+    db.commit()
+    acq, vcfg = _cfg()
+    # Both under Older, so the pass that adds the upload also re-dates the video.
+    vault = FakeVault(
+        {INBOX: "x\n", COMPLETED: f"## Older\n- [[{NOTE}|V]]\n[[other/x.md|X]]\n"}
+    )
+
+    await poll_inbox(db, vault, acq, vcfg)  # type: ignore[arg-type]
+
+    expected = (
+        "## 2026-10-18\n📄 [[15 PDFs/a.md|A Paper]]\n> First line. See [elsewhere].\n\n"
+        f"## 2026-10-10\n- 🎬 [[{NOTE}|V]]\n  > About a video.\n\n"
+        "## Older\n[[other/x.md|X]]\n"
+    )
+    assert vault.written(COMPLETED) == expected
+    vault.writes.clear()
+    await poll_inbox(db, vault, acq, vcfg)  # type: ignore[arg-type]
+    assert not vault.writes
+
+    # Two entries on one day: a blank line ends the quote, and a new
+    # regrouping keeps each quote under its own link.
+    from intake_digest.pipeline.inbox import _group_completed
+
+    text = _group_completed(db, expected, [("📄 [[15 PDFs/a.md|Again]]", "2026-10-10")])
+    assert (
+        f"- 🎬 [[{NOTE}|V]]\n  > About a video.\n\n"
+        "📄 [[15 PDFs/a.md|Again]]\n> First line. See [elsewhere].\n"
+    ) in text
+    assert _group_completed(db, text, []) == text
