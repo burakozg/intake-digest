@@ -19,11 +19,11 @@ vault:
   transcripts_dir: "14 video-transcripts"
   topics_dir: "99 topics"
   # Intake queue: paste video or PDF links here, one per line. The "_" prefix
-  # sorts it to the top in Obsidian. The old per-video queue is still polled.
+  # sorts it to the top in Obsidian.
   inbox_note: "00 intake/_intake_queue.md"
   completed_note: "00 intake/_intake_completed.md"
-  legacy_inbox_notes: ["13 video-summaries/_video-queue.md"]
-  legacy_completed_notes: ["13 video-summaries/_video-completed.md"]
+  legacy_inbox_notes: []
+  legacy_completed_notes: []
   topic_creation_threshold: 2
   timeout_s: 30
 

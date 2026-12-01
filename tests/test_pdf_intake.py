@@ -258,7 +258,7 @@ class TestQueueNote:
         db.commit()
         vault = FakeVault({QUEUE: QUEUE_PLACEHOLDER + "\n", LEGACY: f"- {URL}\n"})
 
-        assert await _poll(db, vault, cfg) == 1
+        assert await _poll(db, vault, cfg, VaultConfig(legacy_inbox_notes=[LEGACY])) == 1
 
         assert "[[15 PDFs/q.md" in vault.notes[DONE]
         assert vault.notes[LEGACY] == QUEUE_PLACEHOLDER + "\n"

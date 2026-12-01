@@ -22,7 +22,7 @@ until a note lands in the vault, resuming from the first unfinished stage on
 a retry. Caption-free videos park until the ASR worker is next awake; a
 failed job writes nothing and (when `notifications.enabled`) alerts. A
 scheduled watcher turns bare URLs dropped into `00 intake/_intake_queue.md`
-into jobs (the old `13 video-summaries/_video-queue.md` is still polled), and
+into jobs, and
 once a note exists moves the line out to
 `00 intake/_intake_completed.md` as a wikilink rather than rewriting
 it in place — the queue holds only what's new, still running, or failed, and
@@ -33,9 +33,9 @@ first, with `## Older` for entries the database cannot date. Uploaded PDFs
 never pass through the queue, so the poll adds them here too (once each). Each line starts with 🎬 (video) or 📄 (PDF). A PDF is
 linked by the document's own title, not its filename (older lines are retitled
 on the next poll; link text you typed yourself is kept). Each entry has its
-summary's TL;DR quoted underneath, added to older entries too. The
-old `13 video-summaries/_video-completed.md` is folded into this note on the
-first poll after the upgrade and left as a one-line pointer.
+summary's TL;DR quoted underneath, added to older entries too. Earlier queue or
+completed notes can be listed under `vault.legacy_inbox_notes` (still polled)
+and `vault.legacy_completed_notes` (folded in once, then left as a pointer).
 `GET /jobs/{id}` reports stage progress, `POST /videos/{id}/rewrite`
 re-renders from the stored digest, `GET /videos` exports finished summaries
 (see below), and `GET /metrics` gives tier / spend totals. Still to do: the iOS Shortcut itself (client-side) and the watchlist
@@ -150,8 +150,7 @@ points, the document's sections). Topic links come later, from
 this app never writes `99 topics/` for PDFs. They arrive three ways:
 
 - **A link in the intake queue.** Paste a link ending in `.pdf` into
-  `00 intake/_intake_queue.md` (the same note that takes video links; the old
-  `13 video-summaries/_video-queue.md` is still polled). It is fetched once and a
+  `00 intake/_intake_queue.md` (the same note that takes video links). It is fetched once and a
   copy kept; when the summary note exists the line moves to
   `00 intake/_intake_completed.md` as a wikilink. A link that cannot work
   (404/403, not a PDF, too big) stays in the queue and is not fetched again;

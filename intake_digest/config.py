@@ -85,9 +85,7 @@ class VaultConfig(StrictModel):
     #: Earlier queue notes, still polled so a link pasted into the old place is
     #: not silently ignored. Never recreated if missing; finished lines move to
     #: `completed_note` like any other.
-    legacy_inbox_notes: list[str] = Field(
-        default_factory=lambda: ["13 video-summaries/_video-queue.md"]
-    )
+    legacy_inbox_notes: list[str] = Field(default_factory=list)
     #: Where a line goes once its note exists. A separate note rather than
     #: rewriting in place, so the queue actually empties instead of
     #: accumulating every video ever finished — the inbox note was 40 lines
@@ -95,9 +93,7 @@ class VaultConfig(StrictModel):
     completed_note: str = "00 intake/_intake_completed.md"
     #: Earlier completed notes. Their lines are folded into `completed_note`
     #: once and the old note is replaced by a pointer to the new one.
-    legacy_completed_notes: list[str] = Field(
-        default_factory=lambda: ["13 video-summaries/_video-completed.md"]
-    )
+    legacy_completed_notes: list[str] = Field(default_factory=list)
     #: Videos a topic must appear in before a new topic page is created.
     #: Reuses clippings-topics' matcher and threshold logic (canonical()).
     topic_creation_threshold: int = Field(default=2, ge=1, le=100)
