@@ -62,7 +62,7 @@ llm:
     map:
       primary:
         provider: openrouter
-        model: google/gemini-2.5-flash
+        model: google/gemini-3.6-flash
       fallbacks:
         - provider: openrouter
           model: qwen/qwen3.7-flash
@@ -73,14 +73,14 @@ llm:
         model: qwen/qwen3.8-27b
       fallbacks:
         - provider: openrouter
-          model: google/gemini-2.5-flash
+          model: google/gemini-3.6-flash
       allow_cloud_fallback: true
     # Reads scanned PDF pages (images) into text. Only called for pages with no
     # text layer; unused by videos. Must be a vision-capable model.
     vision:
       primary:
         provider: openrouter
-        model: google/gemini-2.5-flash
+        model: google/gemini-3.6-flash
       allow_cloud_fallback: true
 
 # The `pdf` kind. PDFs come from links in the intake queue note or from the

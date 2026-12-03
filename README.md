@@ -156,7 +156,7 @@ this app never writes `99 topics/` for PDFs. They arrive three ways:
   (404/403, not a PDF, too big) stays in the queue and is not fetched again;
   a timeout or server error is retried on the next poll. `POST /jobs` takes the
   same links, for the iOS Shortcut.
-- **The upload page.** `http://intake-digest.servers.zou/upload` — choose or drop
+- **The upload page.** `http://intake-digest.homelab.example.com/upload` — choose or drop
   PDFs. It sits behind the homelab login (Traefik `forwardAuth`, see
   `homelab-auth/README.md`): you sign in once like for the other apps and Traefik
   adds the app's own admin key to the request, so the page has no key field. It
