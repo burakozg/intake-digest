@@ -25,6 +25,8 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from intake_digest.llm_client import resolve as resolve_llm  # noqa: E402
+
 DEFAULT_CONFIG_FILE = "config.yaml"
 
 
@@ -402,6 +404,39 @@ class _YamlSource(PydanticBaseSettingsSource):
         return _yaml_settings(self._path)
 
 
+class _ManagerSource(PydanticBaseSettingsSource):
+    """The homelab LLM manager's model chain for each tier, ranked below the
+    environment and above config.yaml: one edit there moves every app doing the
+    same kind of work (a model retired on OpenRouter is one fix, not one per app).
+
+    The whole chain applies -- first entry is the primary, the rest are the
+    fallbacks -- since this app's endpoints carry nothing but provider and model.
+    Transcription (ASR) stays local config: it is tied to what the host can run.
+    Manager unreachable: its last answer from disk; never answered: nothing, and
+    config.yaml stands.
+    """
+
+    TIERS = {"map": "chunk-summary", "reduce": "final-summary", "vision": "scanned-pdf"}
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
+        raise NotImplementedError
+
+    def __call__(self) -> dict[str, Any]:
+        cache_dir = os.environ.get("LLM_MANAGER_CACHE_DIR", "/data")
+        usable = {p.value for p in Provider}
+        tiers: dict[str, Any] = {}
+        for tier, task in self.TIERS.items():
+            answer = resolve_llm("intake-digest", task, cache_dir)
+            chain = [
+                {"provider": st["provider"], "model": st["model"]}
+                for st in (answer or {}).get("chain", [])
+                if st.get("provider") in usable and st.get("model")
+            ]
+            if chain:
+                tiers[tier] = {"primary": chain[0], "fallbacks": chain[1:]}
+        return {"llm": {"tiers": tiers}} if tiers else {}
+
+
 #: Set by load_settings() before the model is constructed. Module state is the
 #: only way to parameterise a pydantic-settings source at class level.
 _active_yaml_path: Path = Path(DEFAULT_CONFIG_FILE)
@@ -452,11 +487,12 @@ class Settings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        # Precedence: init args > env > .env > config.yaml > defaults.
+        # Precedence: init args > env > .env > LLM manager > config.yaml > defaults.
         return (
             init_settings,
             env_settings,
             dotenv_settings,
+            _ManagerSource(settings_cls),
             _YamlSource(settings_cls, _active_yaml_path),
             file_secret_settings,
         )

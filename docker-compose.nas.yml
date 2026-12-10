@@ -52,6 +52,8 @@ services:
 
     environment:
       TZ: Europe/Stockholm
+      # The homelab LLM manager picks the map / reduce / vision models.
+      LLM_MANAGER_URL: http://llm-manager:8080
       # NAS deployment topology (obsidian-vault-writer skill / homelab
       # README): the shared vault CouchDB is reached as the `admin` account,
       # not the per-app placeholder config.yaml ships. Env wins over

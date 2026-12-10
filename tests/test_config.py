@@ -190,3 +190,23 @@ class TestLegacyEnvPrefix:
         with pytest.warns(DeprecationWarning):
             settings = load_settings(self._cfg(tmp_path))
         assert settings.admin_api_key.get_secret_value() == "from-dotenv"
+
+
+class TestLLMManager:
+    def _load(self, monkeypatch: pytest.MonkeyPatch, answers: dict):
+        from unittest.mock import patch
+
+        monkeypatch.setenv("INTAKE_ADMIN_API_KEY", "test-key")
+        monkeypatch.setenv("INTAKE_OPENROUTER_API_KEY", "sk-or-test")
+        with patch("intake_digest.config.resolve_llm", lambda app, task, d: answers.get(task)):
+            return load_settings(Path(__file__).parent.parent / "config.yaml")
+
+    def test_the_whole_chain_comes_from_the_manager(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        answer = {"source": "manager", "chain": [
+            {"provider": "openrouter", "model": "vendor/a"}, {"provider": "openrouter", "model": "vendor/b"}]}
+        tier = self._load(monkeypatch, {"chunk-summary": answer}).llm.tiers["map"]
+        assert [e.model for e in tier.active_chain()] == ["vendor/a", "vendor/b"]
+
+    def test_a_task_with_no_answer_keeps_config_yaml(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        settings = self._load(monkeypatch, {})
+        assert settings.llm.tiers["reduce"].primary.model == "qwen/qwen3.8-27b"
