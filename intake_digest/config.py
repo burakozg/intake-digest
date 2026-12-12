@@ -411,7 +411,8 @@ class _ManagerSource(PydanticBaseSettingsSource):
 
     The whole chain applies -- first entry is the primary, the rest are the
     fallbacks -- since this app's endpoints carry nothing but provider and model.
-    Transcription (ASR) stays local config: it is tied to what the host can run.
+    Only the speech model *names* (transcription.model and accuracy_model) come from
+    the manager; they must match what the speech server has loaded.
     Manager unreachable: its last answer from disk; never answered: nothing, and
     config.yaml stands.
     """
@@ -434,7 +435,17 @@ class _ManagerSource(PydanticBaseSettingsSource):
             ]
             if chain:
                 tiers[tier] = {"primary": chain[0], "fallbacks": chain[1:]}
-        return {"llm": {"tiers": tiers}} if tiers else {}
+        out: dict[str, Any] = {"llm": {"tiers": tiers}} if tiers else {}
+        # Speech model names, by the id the speech server has loaded. Only the
+        # names: the server address and the rest of the section stay config.
+        asr: dict[str, str] = {}
+        for key, task in (("model", "transcribe"), ("accuracy_model", "transcribe-accurate")):
+            step = (((resolve_llm("intake-digest", task, cache_dir) or {}).get("chain")) or [{}])[0]
+            if step.get("provider") == "local" and step.get("model"):
+                asr[key] = step["model"]
+        if asr:
+            out["transcription"] = asr
+        return out
 
 
 #: Set by load_settings() before the model is constructed. Module state is the

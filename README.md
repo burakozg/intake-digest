@@ -142,6 +142,20 @@ deployment topology (the vault's CouchDB address, the ASR worker's address)
 are environment-only: copy `.env.example` to `.env` for local runs, and
 `deploy.env.example` to `.deploy.env` for `./deploy`. Neither is tracked.
 
+### Which model a tier uses: the homelab LLM manager
+
+The `map`, `reduce` and `vision` tiers take their model chain from [`llm-manager`](https://github.com/burakozg/homelab/tree/main/llm-manager),
+one registry that maps kinds of AI work to models for every app (tasks
+`intake-digest/chunk-summary`, `final-summary` and `scanned-pdf`). The **whole
+chain** applies, first entry as primary and the rest as fallbacks, ranked **below
+the environment and above `config.yaml`**; a model retired upstream is fixed there
+once instead of here. Applies at start-up; manager down means its last answer
+cached in `/data`, then `config.yaml`. Without `LLM_MANAGER_URL` it does nothing, so a copy running outside the homelab behaves as before.
+The speech model names (`transcription.model` and `accuracy_model`, tasks
+`transcribe` and `transcribe-accurate`) come from the manager too; they must match
+what the speech server has loaded, or it 404s silently.
+Code: `_ManagerSource` in `intake_digest/config.py`.
+
 ## PDFs
 
 Each PDF becomes a note in `15 PDFs/`: a detailed summary (TL;DR, prose, key

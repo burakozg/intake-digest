@@ -207,6 +207,14 @@ class TestLLMManager:
         tier = self._load(monkeypatch, {"chunk-summary": answer}).llm.tiers["map"]
         assert [e.model for e in tier.active_chain()] == ["vendor/a", "vendor/b"]
 
+    def test_the_speech_model_names_come_from_the_manager(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        answers = {
+            "transcribe": {"source": "manager", "chain": [{"provider": "local", "model": "vendor/small"}]},
+            "transcribe-accurate": {"source": "manager", "chain": [{"provider": "local", "model": "vendor/big"}]},
+        }
+        t = self._load(monkeypatch, answers).transcription
+        assert (t.model, t.accuracy_model) == ("vendor/small", "vendor/big")
+
     def test_a_task_with_no_answer_keeps_config_yaml(self, monkeypatch: pytest.MonkeyPatch) -> None:
         settings = self._load(monkeypatch, {})
         assert settings.llm.tiers["reduce"].primary.model == "qwen/qwen3.8-27b"

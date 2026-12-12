@@ -62,10 +62,10 @@ llm:
     map:
       primary:
         provider: openrouter
-        model: google/gemini-3.6-flash
+        model: qwen/qwen3.7-flash
       fallbacks:
         - provider: openrouter
-          model: qwen/qwen3.7-flash
+          model: google/gemini-3.6-flash
       allow_cloud_fallback: true
     reduce:
       primary:
@@ -80,7 +80,10 @@ llm:
     vision:
       primary:
         provider: openrouter
-        model: google/gemini-3.6-flash
+        model: qwen/qwen3-vl-235b-a22b-instruct
+      fallbacks:
+        - provider: openrouter
+          model: google/gemini-3.6-flash
       allow_cloud_fallback: true
 
 # The `pdf` kind. PDFs come from links in the intake queue note or from the
