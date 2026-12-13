@@ -560,7 +560,14 @@ async def metrics(request: Request) -> dict[str, object]:
         "SELECT COALESCE(transcript_tier, 'none'), COUNT(*) FROM items "
         "WHERE kind = 'video' GROUP BY transcript_tier"
     )
-    jobs = _counts("SELECT status, COUNT(*) FROM jobs GROUP BY status")
+    # A failed job on an item whose note has since been written was retried
+    # and landed: history, not a problem. `failed` counts only the open ones
+    # (the status page alerts on it); the rest are `failed_resolved`.
+    jobs = _counts(
+        "SELECT CASE WHEN jobs.status = 'failed' AND items.stage_write = 'done' "
+        "THEN 'failed_resolved' ELSE jobs.status END, COUNT(*) "
+        "FROM jobs LEFT JOIN items ON items.id = jobs.item_id GROUP BY 1"
+    )
 
     asr_seconds = 0
     for (md,) in db.execute("SELECT metadata FROM items WHERE transcript_tier = 'T2'"):

@@ -258,6 +258,28 @@ class TestMetrics:
         assert body["llm"]["cost_usd"] == 0.002
         assert body["llm"]["calls_by_tier"] == {"reduce": 1}
 
+    def test_a_failed_job_on_a_written_item_is_not_an_open_failure(
+        self, settings: Settings
+    ) -> None:
+        app = create_app(settings)
+        db = app.state.db
+        _seed_summarised_video(db, "vid1")
+        db.execute("INSERT INTO items (id, item_key, url, canonical_url, stage_write, "
+                   "created_at, updated_at) VALUES ('youtube:v2', 'v2', 'u', 'u', "
+                   "'pending', 'now', 'now')")
+        written = db.execute("SELECT id FROM items WHERE id != 'youtube:v2'").fetchone()[0]
+        for n, item in enumerate([written, "youtube:v2", "youtube:v2"]):
+            db.execute("INSERT INTO jobs (id, item_id, force, status, created_at, updated_at) "
+                       "VALUES (?, ?, 0, ?, 'now', 'now')",
+                       (f"j{n}", item, "done" if n == 2 else "failed"))
+        db.commit()
+        db.execute("UPDATE items SET stage_write = 'done' WHERE id = ?", (written,))
+        db.commit()
+
+        jobs = TestClient(app).get("/metrics", headers=_HEADERS).json()["jobs"]
+        jobs.pop("queued", None)  # the seed helper queues its own job
+        assert jobs == {"failed_resolved": 1, "failed": 1, "done": 1}
+
 
 class TestHealthzDependencies:
     def test_reports_vault_and_asr_worker(self, settings: Settings) -> None:
